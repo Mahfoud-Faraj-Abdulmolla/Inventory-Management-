@@ -1,6 +1,6 @@
 # InventoryManagementAPI
 
-A professional, production-ready ASP.NET Core 9 Web API built with Clean Architecture, CQRS, MediatR, and EF Core with PostgreSQL.
+A professional ASP.NET Core 9 Web API built with Clean Architecture, CQRS, MediatR, and EF Core with PostgreSQL.
 
 ---
 
