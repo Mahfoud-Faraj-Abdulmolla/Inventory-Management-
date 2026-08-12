@@ -13,7 +13,7 @@ public static class SwaggerExtensions
             {
                 Title = "Inventory Management API",
                 Version = "v1",
-                Description = "Production-ready ASP.NET Core 9 Web API for Inventory Management showcased as portfolio piece."
+                Description = "Inventory Management API built with ASP.NET Core 9"
             });
 
             c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
