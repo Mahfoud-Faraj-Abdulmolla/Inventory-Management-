@@ -1,7 +1,8 @@
 using System.Net;
 using InventoryManagementAPI.Application.Common.Exceptions;
-using Microsoft.AspNetCore.Diagnostics;
+using InventoryManagementAPI.Domain.Exceptions;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace InventoryManagementAPI.API.Middleware;
 
@@ -9,11 +10,16 @@ public class ExceptionHandlingMiddleware
 {
     private readonly RequestDelegate _next;
     private readonly ILogger<ExceptionHandlingMiddleware> _logger;
+    private readonly IHostEnvironment _environment;
 
-    public ExceptionHandlingMiddleware(RequestDelegate next, ILogger<ExceptionHandlingMiddleware> logger)
+    public ExceptionHandlingMiddleware(
+        RequestDelegate next,
+        ILogger<ExceptionHandlingMiddleware> logger,
+        IHostEnvironment environment)
     {
         _next = next;
         _logger = logger;
+        _environment = environment;
     }
 
     public async Task InvokeAsync(HttpContext context)
@@ -24,78 +30,56 @@ public class ExceptionHandlingMiddleware
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "An unhandled exception occurred: {Message}", ex.Message);
+            _logger.LogError(ex, "Unhandled exception while processing {Method} {Path}", context.Request.Method, context.Request.Path);
             await HandleExceptionAsync(context, ex);
         }
     }
 
-    private static async Task HandleExceptionAsync(HttpContext context, Exception exception)
+    private async Task HandleExceptionAsync(HttpContext context, Exception exception)
     {
         context.Response.ContentType = "application/problem+json";
 
-        ProblemDetails problemDetails;
-
-        switch (exception)
+        var problemDetails = exception switch
         {
-            case ValidationException valEx:
-                context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
-                problemDetails = new ValidationProblemDetails(valEx.Errors)
-                {
-                    Status = (int)HttpStatusCode.BadRequest,
-                    Title = "Validation Error",
-                    Detail = "One or more validation errors occurred.",
-                    Instance = context.Request.Path
-                };
-                break;
+            ValidationException valEx => new ValidationProblemDetails(valEx.Errors)
+            {
+                Status = (int)HttpStatusCode.BadRequest,
+                Title = "Validation Error",
+                Detail = "One or more validation errors occurred.",
+                Instance = context.Request.Path
+            },
+            NotFoundException notFoundEx => CreateProblem(
+                HttpStatusCode.NotFound, "Resource Not Found", notFoundEx.Message, context.Request.Path),
+            ConflictException conflictEx => CreateProblem(
+                HttpStatusCode.Conflict, "Conflict", conflictEx.Message, context.Request.Path),
+            BadRequestException or DomainException => CreateProblem(
+                HttpStatusCode.BadRequest, "Bad Request", exception.Message, context.Request.Path),
+            UnauthorizedException or UnauthorizedAccessException => CreateProblem(
+                HttpStatusCode.Unauthorized, "Unauthorized",
+                exception is UnauthorizedException ? exception.Message : "You are not authorized to access this resource.",
+                context.Request.Path),
+            DbUpdateConcurrencyException => CreateProblem(
+                HttpStatusCode.Conflict, "Concurrency Conflict",
+                "The record was modified by another operation. Please reload and try again.",
+                context.Request.Path),
+            _ => CreateProblem(
+                HttpStatusCode.InternalServerError,
+                "Internal Server Error",
+                _environment.IsDevelopment()
+                    ? (exception.InnerException != null ? $"{exception.Message} -> {exception.InnerException.Message}" : exception.Message)
+                    : "An unexpected error occurred while processing your request.",
+                context.Request.Path)
+        };
 
-            case NotFoundException notFoundEx:
-                context.Response.StatusCode = (int)HttpStatusCode.NotFound;
-                problemDetails = new ProblemDetails
-                {
-                    Status = (int)HttpStatusCode.NotFound,
-                    Title = "Resource Not Found",
-                    Detail = notFoundEx.Message,
-                    Instance = context.Request.Path
-                };
-                break;
-
-            case BadRequestException badRequestEx:
-                context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
-                problemDetails = new ProblemDetails
-                {
-                    Status = (int)HttpStatusCode.BadRequest,
-                    Title = "Bad Request",
-                    Detail = badRequestEx.Message,
-                    Instance = context.Request.Path
-                };
-                break;
-
-            case UnauthorizedAccessException:
-                context.Response.StatusCode = (int)HttpStatusCode.Unauthorized;
-                problemDetails = new ProblemDetails
-                {
-                    Status = (int)HttpStatusCode.Unauthorized,
-                    Title = "Unauthorized",
-                    Detail = "You are not authorized to access this resource.",
-                    Instance = context.Request.Path
-                };
-                break;
-
-            default:
-                context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
-                var message = exception.InnerException != null 
-                    ? $"{exception.Message} -> {exception.InnerException.Message}" 
-                    : exception.Message;
-                problemDetails = new ProblemDetails
-                {
-                    Status = (int)HttpStatusCode.InternalServerError,
-                    Title = "An error occurred while processing your request.",
-                    Detail = message,
-                    Instance = context.Request.Path
-                };
-                break;
-        }
-
+        context.Response.StatusCode = problemDetails.Status ?? (int)HttpStatusCode.InternalServerError;
         await context.Response.WriteAsJsonAsync(problemDetails);
     }
+
+    private static ProblemDetails CreateProblem(HttpStatusCode statusCode, string title, string detail, string instance) => new()
+    {
+        Status = (int)statusCode,
+        Title = title,
+        Detail = detail,
+        Instance = instance
+    };
 }

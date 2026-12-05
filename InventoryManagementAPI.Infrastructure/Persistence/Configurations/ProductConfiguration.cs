@@ -22,10 +22,17 @@ public class ProductConfiguration : IEntityTypeConfiguration<Product>
             .HasMaxLength(50);
 
         builder.HasIndex(p => p.SKU)
-            .IsUnique();
+            .IsUnique()
+            .HasFilter("\"IsDeleted\" = false");
 
         builder.Property(p => p.Price)
             .HasPrecision(18, 2);
+
+        builder.Property(p => p.LowStockThreshold)
+            .HasDefaultValue(Product.DefaultLowStockThreshold);
+
+        builder.Property(p => p.ConcurrencyStamp)
+            .IsConcurrencyToken();
 
         builder.HasOne(p => p.Category)
             .WithMany(c => c.Products)

@@ -17,7 +17,7 @@ public class JwtTokenGenerator : IJwtTokenGenerator
         _jwtSettings = jwtSettings.Value;
     }
 
-    public AuthResponseDto GenerateToken(string username, string role)
+    public AuthResponseDto GenerateToken(string username, string fullName, string role)
     {
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwtSettings.Secret));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
@@ -28,6 +28,7 @@ public class JwtTokenGenerator : IJwtTokenGenerator
             new Claim(JwtRegisteredClaimNames.Sub, username),
             new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
             new Claim(ClaimTypes.Name, username),
+            new Claim(ClaimTypes.GivenName, fullName),
             new Claim(ClaimTypes.Role, role)
         };
 
@@ -38,9 +39,7 @@ public class JwtTokenGenerator : IJwtTokenGenerator
             expires: expires,
             signingCredentials: credentials);
 
-        var tokenHandler = new JwtSecurityTokenHandler();
-        var stringToken = tokenHandler.WriteToken(token);
-
-        return new AuthResponseDto(stringToken, username, role, expires);
+        var stringToken = new JwtSecurityTokenHandler().WriteToken(token);
+        return new AuthResponseDto(stringToken, username, fullName, role, expires);
     }
 }

@@ -1,4 +1,3 @@
-using AutoMapper;
 using FluentValidation;
 using InventoryManagementAPI.Application.Categories.DTOs;
 using InventoryManagementAPI.Application.Common.Exceptions;
@@ -23,27 +22,26 @@ public class UpdateCategoryCommandValidator : AbstractValidator<UpdateCategoryCo
 public class UpdateCategoryCommandHandler : IRequestHandler<UpdateCategoryCommand, CategoryDto>
 {
     private readonly ICategoryRepository _repository;
-    private readonly IMapper _mapper;
+    private readonly IUnitOfWork _unitOfWork;
 
-    public UpdateCategoryCommandHandler(ICategoryRepository repository, IMapper mapper)
+    public UpdateCategoryCommandHandler(ICategoryRepository repository, IUnitOfWork unitOfWork)
     {
         _repository = repository;
-        _mapper = mapper;
+        _unitOfWork = unitOfWork;
     }
 
     public async Task<CategoryDto> Handle(UpdateCategoryCommand request, CancellationToken cancellationToken)
     {
-        var category = await _repository.GetByIdAsync(request.Id, cancellationToken);
-        if (category == null)
-            throw new NotFoundException(nameof(Category), request.Id);
+        var category = await _repository.GetByIdAsync(request.Id, cancellationToken)
+            ?? throw new NotFoundException(nameof(Category), request.Id);
 
-        category.Name = request.Name.Trim();
-        category.Description = request.Description.Trim();
-        category.UpdatedAt = DateTime.UtcNow;
+        if (await _repository.ExistsByNameAsync(request.Name, excludeCategoryId: request.Id, cancellationToken: cancellationToken))
+            throw new ConflictException($"Category '{request.Name.Trim()}' already exists.");
 
-        _repository.Update(category);
-        await _repository.SaveChangesAsync(cancellationToken);
+        category.Update(request.Name, request.Description);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return _mapper.Map<CategoryDto>(category);
+        var productCount = await _repository.GetProductCountAsync(category.Id, cancellationToken);
+        return CategoryDto.FromEntity(category, productCount);
     }
 }

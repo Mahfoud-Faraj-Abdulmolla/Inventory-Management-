@@ -19,22 +19,20 @@ public class DeleteProductCommandValidator : AbstractValidator<DeleteProductComm
 public class DeleteProductCommandHandler : IRequestHandler<DeleteProductCommand>
 {
     private readonly IProductRepository _repository;
+    private readonly IUnitOfWork _unitOfWork;
 
-    public DeleteProductCommandHandler(IProductRepository repository)
+    public DeleteProductCommandHandler(IProductRepository repository, IUnitOfWork unitOfWork)
     {
         _repository = repository;
+        _unitOfWork = unitOfWork;
     }
 
     public async Task Handle(DeleteProductCommand request, CancellationToken cancellationToken)
     {
-        var product = await _repository.GetByIdAsync(request.Id, cancellationToken);
-        if (product == null)
-            throw new NotFoundException(nameof(Product), request.Id);
+        var product = await _repository.GetByIdAsync(request.Id, cancellationToken)
+            ?? throw new NotFoundException(nameof(Product), request.Id);
 
-        product.IsDeleted = true;
-        product.UpdatedAt = DateTime.UtcNow;
-
-        _repository.Update(product);
-        await _repository.SaveChangesAsync(cancellationToken);
+        product.MarkDeleted();
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
     }
 }

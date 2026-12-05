@@ -1,5 +1,7 @@
+using InventoryManagementAPI.Application.Authentication.Commands;
 using InventoryManagementAPI.Application.Authentication.DTOs;
 using InventoryManagementAPI.Application.Common.Interfaces;
+using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -9,32 +11,44 @@ namespace InventoryManagementAPI.API.Controllers;
 [Route("api/[controller]")]
 public class AuthController : ControllerBase
 {
-    private readonly IJwtTokenGenerator _jwtTokenGenerator;
+    private readonly ISender _mediator;
+    private readonly ICurrentUserService _currentUserService;
 
-    public AuthController(IJwtTokenGenerator jwtTokenGenerator)
+    public AuthController(ISender mediator, ICurrentUserService currentUserService)
     {
-        _jwtTokenGenerator = jwtTokenGenerator;
+        _mediator = mediator;
+        _currentUserService = currentUserService;
     }
 
     [HttpPost("login")]
     [AllowAnonymous]
     [ProducesResponseType(typeof(AuthResponseDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public IActionResult Login([FromBody] LoginRequestDto request)
+    public async Task<ActionResult<AuthResponseDto>> Login([FromBody] LoginRequestDto request, CancellationToken cancellationToken)
     {
-        // Simple demo user credentials for testing role-based security
-        if (request.Username == "admin" && request.Password == "Admin123!")
-        {
-            var response = _jwtTokenGenerator.GenerateToken(request.Username, "Admin");
-            return Ok(response);
-        }
+        var result = await _mediator.Send(new LoginCommand(request.Username, request.Password), cancellationToken);
+        return Ok(result);
+    }
 
-        if (request.Username == "user" && request.Password == "User123!")
-        {
-            var response = _jwtTokenGenerator.GenerateToken(request.Username, "User");
-            return Ok(response);
-        }
+    [HttpPost("register")]
+    [AllowAnonymous]
+    [ProducesResponseType(typeof(AuthResponseDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<AuthResponseDto>> Register([FromBody] RegisterRequestDto request, CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(new RegisterCommand(request.Username, request.Password, request.FullName), cancellationToken);
+        return Created(string.Empty, result);
+    }
 
-        return Unauthorized(new { Message = "Invalid username or password. Demo credentials: admin/Admin123! or user/User123!" });
+    [HttpGet("me")]
+    [Authorize]
+    [ProducesResponseType(typeof(CurrentUserDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public ActionResult<CurrentUserDto> Me()
+    {
+        return Ok(new CurrentUserDto(
+            _currentUserService.Username ?? string.Empty,
+            _currentUserService.Role ?? string.Empty));
     }
 }

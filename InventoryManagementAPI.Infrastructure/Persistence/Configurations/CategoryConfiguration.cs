@@ -17,6 +17,8 @@ public class CategoryConfiguration : IEntityTypeConfiguration<Category>
         builder.Property(c => c.Description)
             .HasMaxLength(500);
 
+        builder.HasIndex(c => c.Name);
+
         builder.HasQueryFilter(c => !c.IsDeleted);
     }
 }

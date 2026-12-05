@@ -5,6 +5,7 @@ using InventoryManagementAPI.Application.Inventory.Queries;
 using InventoryManagementAPI.Application.Products.Commands;
 using InventoryManagementAPI.Application.Products.DTOs;
 using InventoryManagementAPI.Application.Products.Queries;
+using InventoryManagementAPI.Domain.Entities;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -31,7 +32,7 @@ public class ProductsController : ControllerBase
         return Ok(result);
     }
 
-    [HttpGet("{id}")]
+    [HttpGet("{id:guid}")]
     [ProducesResponseType(typeof(ProductDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ProductDto>> GetProductById(Guid id, CancellationToken cancellationToken)
@@ -44,27 +45,35 @@ public class ProductsController : ControllerBase
     [Authorize(Roles = "Admin")]
     [ProducesResponseType(typeof(ProductDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ProductDto>> CreateProduct([FromBody] CreateProductCommand command, CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(command, cancellationToken);
         return CreatedAtAction(nameof(GetProductById), new { id = result.Id }, result);
     }
 
-    [HttpPut("{id}")]
+    [HttpPut("{id:guid}")]
     [Authorize(Roles = "Admin")]
     [ProducesResponseType(typeof(ProductDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<ProductDto>> UpdateProduct(Guid id, [FromBody] UpdateProductCommand command, CancellationToken cancellationToken)
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ProductDto>> UpdateProduct(Guid id, [FromBody] UpdateProductRequest request, CancellationToken cancellationToken)
     {
-        if (id != command.Id)
-            return BadRequest("Route ID does not match body ID.");
+        var command = new UpdateProductCommand(
+            id,
+            request.Name,
+            request.Description,
+            request.SKU,
+            request.Price,
+            request.CategoryId,
+            request.LowStockThreshold);
 
         var result = await _mediator.Send(command, cancellationToken);
         return Ok(result);
     }
 
-    [HttpDelete("{id}")]
+    [HttpDelete("{id:guid}")]
     [Authorize(Roles = "Admin")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -74,38 +83,44 @@ public class ProductsController : ControllerBase
         return NoContent();
     }
 
-    [HttpPost("{id}/stock-in")]
+    [HttpPost("{id:guid}/stock-in")]
     [Authorize(Roles = "Admin")]
     [ProducesResponseType(typeof(StockTransactionDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<StockTransactionDto>> AddStock(Guid id, [FromBody] StockOperationRequest request, CancellationToken cancellationToken)
     {
-        var command = new AddStockCommand(id, request.Quantity, request.Notes);
-        var result = await _mediator.Send(command, cancellationToken);
+        var result = await _mediator.Send(new AddStockCommand(id, request.Quantity, request.Notes ?? string.Empty), cancellationToken);
         return Ok(result);
     }
 
-    [HttpPost("{id}/stock-out")]
+    [HttpPost("{id:guid}/stock-out")]
     [Authorize(Roles = "Admin")]
     [ProducesResponseType(typeof(StockTransactionDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<StockTransactionDto>> RemoveStock(Guid id, [FromBody] StockOperationRequest request, CancellationToken cancellationToken)
     {
-        var command = new RemoveStockCommand(id, request.Quantity, request.Notes);
-        var result = await _mediator.Send(command, cancellationToken);
+        var result = await _mediator.Send(new RemoveStockCommand(id, request.Quantity, request.Notes ?? string.Empty), cancellationToken);
         return Ok(result);
     }
 
-    [HttpGet("{id}/transactions")]
-    [ProducesResponseType(typeof(IEnumerable<StockTransactionDto>), StatusCodes.Status200OK)]
+    [HttpGet("{id:guid}/transactions")]
+    [ProducesResponseType(typeof(IReadOnlyList<StockTransactionDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<IEnumerable<StockTransactionDto>>> GetTransactions(Guid id, CancellationToken cancellationToken)
+    public async Task<ActionResult<IReadOnlyList<StockTransactionDto>>> GetTransactions(Guid id, CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(new GetProductTransactionsQuery(id), cancellationToken);
         return Ok(result);
     }
 }
 
-public record StockOperationRequest(int Quantity, string Notes);
+public record UpdateProductRequest(
+    string Name,
+    string Description,
+    string SKU,
+    decimal Price,
+    Guid CategoryId,
+    int LowStockThreshold = Product.DefaultLowStockThreshold);
+
+public record StockOperationRequest(int Quantity, string? Notes);

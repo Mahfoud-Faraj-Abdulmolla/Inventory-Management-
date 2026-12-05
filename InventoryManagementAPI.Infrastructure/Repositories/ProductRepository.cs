@@ -14,21 +14,23 @@ public class ProductRepository : IProductRepository
         _context = context;
     }
 
-    public async Task<Product?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
-    {
-        return await _context.Products
+    public Task<Product?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+        _context.Products
             .Include(p => p.Category)
             .FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
-    }
 
-    public async Task<(IEnumerable<Product> Items, int TotalCount)> GetPagedAsync(
+    public async Task<(IReadOnlyList<Product> Items, int TotalCount)> GetPagedAsync(
         int pageNumber,
         int pageSize,
         string? searchName,
         string? searchSku,
         Guid? categoryId,
+        string? stockStatus = null,
+        string? sortBy = null,
         CancellationToken cancellationToken = default)
     {
+        var isNpgsql = _context.Database.IsNpgsql();
+
         var query = _context.Products
             .Include(p => p.Category)
             .AsNoTracking()
@@ -36,12 +38,18 @@ public class ProductRepository : IProductRepository
 
         if (!string.IsNullOrWhiteSpace(searchName))
         {
-            query = query.Where(p => EF.Functions.ILike(p.Name, $"%{searchName.Trim()}%"));
+            var term = searchName.Trim();
+            query = isNpgsql
+                ? query.Where(p => EF.Functions.ILike(p.Name, $"%{term}%"))
+                : query.Where(p => p.Name.ToLower().Contains(term.ToLower()));
         }
 
         if (!string.IsNullOrWhiteSpace(searchSku))
         {
-            query = query.Where(p => EF.Functions.ILike(p.SKU, $"%{searchSku.Trim()}%"));
+            var skuTerm = searchSku.Trim();
+            query = isNpgsql
+                ? query.Where(p => EF.Functions.ILike(p.SKU, $"%{skuTerm}%"))
+                : query.Where(p => p.SKU.ToLower().Contains(skuTerm.ToLower()));
         }
 
         if (categoryId.HasValue)
@@ -49,10 +57,27 @@ public class ProductRepository : IProductRepository
             query = query.Where(p => p.CategoryId == categoryId.Value);
         }
 
+        query = stockStatus?.Trim().ToLowerInvariant() switch
+        {
+            "out" => query.Where(p => p.QuantityInStock == 0),
+            "low" => query.Where(p => p.QuantityInStock > 0 && p.QuantityInStock <= p.LowStockThreshold),
+            "in" => query.Where(p => p.QuantityInStock > p.LowStockThreshold),
+            _ => query
+        };
+
+        query = sortBy?.Trim().ToLowerInvariant() switch
+        {
+            "name" => query.OrderBy(p => p.Name),
+            "price_asc" => query.OrderBy(p => p.Price),
+            "price_desc" => query.OrderByDescending(p => p.Price),
+            "stock_asc" => query.OrderBy(p => p.QuantityInStock).ThenBy(p => p.Name),
+            "stock_desc" => query.OrderByDescending(p => p.QuantityInStock),
+            _ => query.OrderByDescending(p => p.CreatedAt)
+        };
+
         var totalCount = await query.CountAsync(cancellationToken);
 
         var items = await query
-            .OrderByDescending(p => p.CreatedAt)
             .Skip((pageNumber - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(cancellationToken);
@@ -60,24 +85,17 @@ public class ProductRepository : IProductRepository
         return (items, totalCount);
     }
 
-    public async Task<bool> ExistsSkuAsync(string sku, Guid? excludeProductId = null, CancellationToken cancellationToken = default)
+    public Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken = default) =>
+        _context.Products.AnyAsync(p => p.Id == id, cancellationToken);
+
+    public Task<bool> ExistsSkuAsync(string sku, Guid? excludeProductId = null, CancellationToken cancellationToken = default)
     {
-        var normalizedSku = sku.Trim().ToUpperInvariant();
-        return await _context.Products.AnyAsync(p => p.SKU == normalizedSku && (!excludeProductId.HasValue || p.Id != excludeProductId.Value), cancellationToken);
+        var normalizedSku = Product.NormalizeSku(sku);
+        return _context.Products.AnyAsync(
+            p => p.SKU == normalizedSku && (!excludeProductId.HasValue || p.Id != excludeProductId.Value),
+            cancellationToken);
     }
 
-    public async Task AddAsync(Product product, CancellationToken cancellationToken = default)
-    {
+    public async Task AddAsync(Product product, CancellationToken cancellationToken = default) =>
         await _context.Products.AddAsync(product, cancellationToken);
-    }
-
-    public void Update(Product product)
-    {
-        _context.Products.Update(product);
-    }
-
-    public async Task SaveChangesAsync(CancellationToken cancellationToken = default)
-    {
-        await _context.SaveChangesAsync(cancellationToken);
-    }
 }

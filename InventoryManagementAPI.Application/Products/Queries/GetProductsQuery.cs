@@ -1,6 +1,5 @@
-using AutoMapper;
-using InventoryManagementAPI.Application.Common.Models;
 using InventoryManagementAPI.Application.Common.Interfaces;
+using InventoryManagementAPI.Application.Common.Models;
 using InventoryManagementAPI.Application.Products.DTOs;
 using MediatR;
 
@@ -11,17 +10,17 @@ public class GetProductsQuery : PagingParams, IRequest<PagedResult<ProductDto>>
     public string? SearchName { get; set; }
     public string? SearchSku { get; set; }
     public Guid? CategoryId { get; set; }
+    public string? StockStatus { get; set; }
+    public string? SortBy { get; set; }
 }
 
 public class GetProductsQueryHandler : IRequestHandler<GetProductsQuery, PagedResult<ProductDto>>
 {
     private readonly IProductRepository _repository;
-    private readonly IMapper _mapper;
 
-    public GetProductsQueryHandler(IProductRepository repository, IMapper mapper)
+    public GetProductsQueryHandler(IProductRepository repository)
     {
         _repository = repository;
-        _mapper = mapper;
     }
 
     public async Task<PagedResult<ProductDto>> Handle(GetProductsQuery request, CancellationToken cancellationToken)
@@ -32,9 +31,11 @@ public class GetProductsQueryHandler : IRequestHandler<GetProductsQuery, PagedRe
             request.SearchName,
             request.SearchSku,
             request.CategoryId,
+            request.StockStatus,
+            request.SortBy,
             cancellationToken);
 
-        var dtos = _mapper.Map<IEnumerable<ProductDto>>(items);
+        var dtos = items.Select(ProductDto.FromEntity);
         return new PagedResult<ProductDto>(dtos, totalCount, request.PageNumber, request.PageSize);
     }
 }

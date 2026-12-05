@@ -19,22 +19,23 @@ public class DeleteCategoryCommandValidator : AbstractValidator<DeleteCategoryCo
 public class DeleteCategoryCommandHandler : IRequestHandler<DeleteCategoryCommand>
 {
     private readonly ICategoryRepository _repository;
+    private readonly IUnitOfWork _unitOfWork;
 
-    public DeleteCategoryCommandHandler(ICategoryRepository repository)
+    public DeleteCategoryCommandHandler(ICategoryRepository repository, IUnitOfWork unitOfWork)
     {
         _repository = repository;
+        _unitOfWork = unitOfWork;
     }
 
     public async Task Handle(DeleteCategoryCommand request, CancellationToken cancellationToken)
     {
-        var category = await _repository.GetByIdAsync(request.Id, cancellationToken);
-        if (category == null)
-            throw new NotFoundException(nameof(Category), request.Id);
+        var category = await _repository.GetByIdAsync(request.Id, cancellationToken)
+            ?? throw new NotFoundException(nameof(Category), request.Id);
 
-        category.IsDeleted = true;
-        category.UpdatedAt = DateTime.UtcNow;
+        if (await _repository.HasActiveProductsAsync(request.Id, cancellationToken))
+            throw new BadRequestException("Cannot delete a category that still has active products. Reassign or delete those products first.");
 
-        _repository.Update(category);
-        await _repository.SaveChangesAsync(cancellationToken);
+        category.MarkDeleted();
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
     }
 }

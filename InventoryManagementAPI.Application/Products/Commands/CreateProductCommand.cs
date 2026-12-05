@@ -1,9 +1,9 @@
-using AutoMapper;
 using FluentValidation;
 using InventoryManagementAPI.Application.Common.Exceptions;
 using InventoryManagementAPI.Application.Common.Interfaces;
 using InventoryManagementAPI.Application.Products.DTOs;
 using InventoryManagementAPI.Domain.Entities;
+using InventoryManagementAPI.Domain.Enums;
 using MediatR;
 
 namespace InventoryManagementAPI.Application.Products.Commands;
@@ -14,7 +14,8 @@ public record CreateProductCommand(
     string SKU,
     decimal Price,
     int QuantityInStock,
-    Guid CategoryId
+    Guid CategoryId,
+    int LowStockThreshold = Product.DefaultLowStockThreshold
 ) : IRequest<ProductDto>;
 
 public class CreateProductCommandValidator : AbstractValidator<CreateProductCommand>
@@ -26,6 +27,7 @@ public class CreateProductCommandValidator : AbstractValidator<CreateProductComm
         RuleFor(x => x.SKU).NotEmpty().MaximumLength(50);
         RuleFor(x => x.Price).GreaterThanOrEqualTo(0).WithMessage("Product price cannot be negative.");
         RuleFor(x => x.QuantityInStock).GreaterThanOrEqualTo(0).WithMessage("Product quantity cannot be negative.");
+        RuleFor(x => x.LowStockThreshold).GreaterThanOrEqualTo(0).WithMessage("Low stock threshold cannot be negative.");
         RuleFor(x => x.CategoryId).NotEmpty();
     }
 }
@@ -34,46 +36,59 @@ public class CreateProductCommandHandler : IRequestHandler<CreateProductCommand,
 {
     private readonly IProductRepository _productRepository;
     private readonly ICategoryRepository _categoryRepository;
-    private readonly IMapper _mapper;
+    private readonly IStockTransactionRepository _transactionRepository;
+    private readonly ICurrentUserService _currentUserService;
+    private readonly IUnitOfWork _unitOfWork;
 
     public CreateProductCommandHandler(
         IProductRepository productRepository,
         ICategoryRepository categoryRepository,
-        IMapper mapper)
+        IStockTransactionRepository transactionRepository,
+        ICurrentUserService currentUserService,
+        IUnitOfWork unitOfWork)
     {
         _productRepository = productRepository;
         _categoryRepository = categoryRepository;
-        _mapper = mapper;
+        _transactionRepository = transactionRepository;
+        _currentUserService = currentUserService;
+        _unitOfWork = unitOfWork;
     }
 
     public async Task<ProductDto> Handle(CreateProductCommand request, CancellationToken cancellationToken)
     {
-        var categoryExists = await _categoryRepository.ExistsAsync(request.CategoryId, cancellationToken);
-        if (!categoryExists)
+        if (!await _categoryRepository.ExistsAsync(request.CategoryId, cancellationToken))
             throw new BadRequestException($"Category with ID '{request.CategoryId}' does not exist.");
 
-        var skuExists = await _productRepository.ExistsSkuAsync(request.SKU, cancellationToken: cancellationToken);
-        if (skuExists)
-            throw new BadRequestException($"Product with SKU '{request.SKU}' already exists.");
+        if (await _productRepository.ExistsSkuAsync(request.SKU, cancellationToken: cancellationToken))
+            throw new ConflictException($"Product with SKU '{Product.NormalizeSku(request.SKU)}' already exists.");
 
-        var product = new Product
-        {
-            Id = Guid.NewGuid(),
-            Name = request.Name.Trim(),
-            Description = request.Description.Trim(),
-            SKU = request.SKU.Trim().ToUpperInvariant(),
-            Price = request.Price,
-            QuantityInStock = request.QuantityInStock,
-            CategoryId = request.CategoryId,
-            IsDeleted = false,
-            CreatedAt = DateTime.UtcNow,
-            UpdatedAt = DateTime.UtcNow
-        };
+        var product = Product.Create(
+            request.Name,
+            request.Description,
+            request.SKU,
+            request.Price,
+            request.QuantityInStock,
+            request.CategoryId,
+            request.LowStockThreshold);
 
         await _productRepository.AddAsync(product, cancellationToken);
-        await _productRepository.SaveChangesAsync(cancellationToken);
+
+        if (request.QuantityInStock > 0)
+        {
+            var initialTx = StockTransaction.Create(
+                product.Id,
+                TransactionType.StockIn,
+                request.QuantityInStock,
+                product.QuantityInStock,
+                "Initial opening stock",
+                _currentUserService.Username);
+
+            await _transactionRepository.AddAsync(initialTx, cancellationToken);
+        }
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         var createdProduct = await _productRepository.GetByIdAsync(product.Id, cancellationToken);
-        return _mapper.Map<ProductDto>(createdProduct ?? product);
+        return ProductDto.FromEntity(createdProduct ?? product);
     }
 }

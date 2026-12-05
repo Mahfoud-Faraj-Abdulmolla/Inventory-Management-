@@ -1,4 +1,3 @@
-using AutoMapper;
 using FluentValidation;
 using InventoryManagementAPI.Application.Common.Exceptions;
 using InventoryManagementAPI.Application.Common.Interfaces;
@@ -14,7 +13,8 @@ public record UpdateProductCommand(
     string Description,
     string SKU,
     decimal Price,
-    Guid CategoryId
+    Guid CategoryId,
+    int LowStockThreshold = Product.DefaultLowStockThreshold
 ) : IRequest<ProductDto>;
 
 public class UpdateProductCommandValidator : AbstractValidator<UpdateProductCommand>
@@ -26,6 +26,7 @@ public class UpdateProductCommandValidator : AbstractValidator<UpdateProductComm
         RuleFor(x => x.Description).MaximumLength(1000);
         RuleFor(x => x.SKU).NotEmpty().MaximumLength(50);
         RuleFor(x => x.Price).GreaterThanOrEqualTo(0).WithMessage("Product price cannot be negative.");
+        RuleFor(x => x.LowStockThreshold).GreaterThanOrEqualTo(0).WithMessage("Low stock threshold cannot be negative.");
         RuleFor(x => x.CategoryId).NotEmpty();
     }
 }
@@ -34,43 +35,40 @@ public class UpdateProductCommandHandler : IRequestHandler<UpdateProductCommand,
 {
     private readonly IProductRepository _productRepository;
     private readonly ICategoryRepository _categoryRepository;
-    private readonly IMapper _mapper;
+    private readonly IUnitOfWork _unitOfWork;
 
     public UpdateProductCommandHandler(
         IProductRepository productRepository,
         ICategoryRepository categoryRepository,
-        IMapper mapper)
+        IUnitOfWork unitOfWork)
     {
         _productRepository = productRepository;
         _categoryRepository = categoryRepository;
-        _mapper = mapper;
+        _unitOfWork = unitOfWork;
     }
 
     public async Task<ProductDto> Handle(UpdateProductCommand request, CancellationToken cancellationToken)
     {
-        var product = await _productRepository.GetByIdAsync(request.Id, cancellationToken);
-        if (product == null)
-            throw new NotFoundException(nameof(Product), request.Id);
+        var product = await _productRepository.GetByIdAsync(request.Id, cancellationToken)
+            ?? throw new NotFoundException(nameof(Product), request.Id);
 
-        var categoryExists = await _categoryRepository.ExistsAsync(request.CategoryId, cancellationToken);
-        if (!categoryExists)
+        if (!await _categoryRepository.ExistsAsync(request.CategoryId, cancellationToken))
             throw new BadRequestException($"Category with ID '{request.CategoryId}' does not exist.");
 
-        var skuExists = await _productRepository.ExistsSkuAsync(request.SKU, excludeProductId: request.Id, cancellationToken: cancellationToken);
-        if (skuExists)
-            throw new BadRequestException($"Product with SKU '{request.SKU}' already exists.");
+        if (await _productRepository.ExistsSkuAsync(request.SKU, excludeProductId: request.Id, cancellationToken: cancellationToken))
+            throw new ConflictException($"Product with SKU '{Product.NormalizeSku(request.SKU)}' already exists.");
 
-        product.Name = request.Name.Trim();
-        product.Description = request.Description.Trim();
-        product.SKU = request.SKU.Trim().ToUpperInvariant();
-        product.Price = request.Price;
-        product.CategoryId = request.CategoryId;
-        product.UpdatedAt = DateTime.UtcNow;
+        product.UpdateDetails(
+            request.Name,
+            request.Description,
+            request.SKU,
+            request.Price,
+            request.CategoryId,
+            request.LowStockThreshold);
 
-        _productRepository.Update(product);
-        await _productRepository.SaveChangesAsync(cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         var updatedProduct = await _productRepository.GetByIdAsync(product.Id, cancellationToken);
-        return _mapper.Map<ProductDto>(updatedProduct ?? product);
+        return ProductDto.FromEntity(updatedProduct ?? product);
     }
 }

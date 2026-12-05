@@ -1,261 +1,79 @@
+using InventoryManagementAPI.Application.Common.Interfaces;
 using InventoryManagementAPI.Domain.Entities;
 using InventoryManagementAPI.Domain.Enums;
 using InventoryManagementAPI.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 
 namespace InventoryManagementAPI.Infrastructure;
 
 public static class SeedData
 {
-    public static async Task SeedDatabaseAsync(ApplicationDbContext context)
+    public static async Task SeedDatabaseAsync(ApplicationDbContext context, IPasswordHasher passwordHasher)
     {
-        // Check if database is already seeded
-        if (context.Categories.Any() || context.Products.Any() || context.StockTransactions.Any())
+        if (!await context.Users.AnyAsync())
+        {
+            var users = new[]
+            {
+                User.Create("admin", "System Administrator", passwordHasher.Hash("Admin123!"), UserRole.Admin),
+                User.Create("user", "Inventory Viewer", passwordHasher.Hash("User123!"), UserRole.User)
+            };
+
+            await context.Users.AddRangeAsync(users);
+            await context.SaveChangesAsync();
+        }
+
+        if (await context.Categories.IgnoreQueryFilters().AnyAsync() ||
+            await context.Products.IgnoreQueryFilters().AnyAsync())
         {
             return;
         }
 
-        // Create categories
-        var categories = new List<Category>
+        var categories = new[]
         {
-            new Category
-            {
-                Id = Guid.NewGuid(),
-                Name = "Electronics",
-                Description = "Electronic devices and accessories",
-                IsDeleted = false,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            },
-            new Category
-            {
-                Id = Guid.NewGuid(),
-                Name = "Clothing",
-                Description = "Men's and women's clothing",
-                IsDeleted = false,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            },
-            new Category
-            {
-                Id = Guid.NewGuid(),
-                Name = "Home & Garden",
-                Description = "Home improvement and garden supplies",
-                IsDeleted = false,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            },
-            new Category
-            {
-                Id = Guid.NewGuid(),
-                Name = "Sports & Outdoors",
-                Description = "Sports equipment and outdoor gear",
-                IsDeleted = false,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            },
-            new Category
-            {
-                Id = Guid.NewGuid(),
-                Name = "Books",
-                Description = "Books and publications",
-                IsDeleted = false,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            }
+            Category.Create("Electronics", "Electronic devices and accessories"),
+            Category.Create("Clothing", "Men's and women's clothing"),
+            Category.Create("Home & Garden", "Home improvement and garden supplies"),
+            Category.Create("Sports & Outdoors", "Sports equipment and outdoor gear"),
+            Category.Create("Books", "Books and publications")
         };
 
         await context.Categories.AddRangeAsync(categories);
         await context.SaveChangesAsync();
 
-        // Create products
-        var products = new List<Product>
+        var products = new[]
         {
-            new Product
-            {
-                Id = Guid.NewGuid(),
-                Name = "Smartphone Pro Max",
-                Description = "Latest smartphone with advanced features",
-                SKU = "SPM-2026-001",
-                Price = 999.99m,
-                QuantityInStock = 50,
-                CategoryId = categories[0].Id,
-                IsDeleted = false,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            },
-            new Product
-            {
-                Id = Guid.NewGuid(),
-                Name = "Laptop UltraSlim",
-                Description = "Lightweight laptop for professionals",
-                SKU = "LAP-US-002",
-                Price = 1299.99m,
-                QuantityInStock = 30,
-                CategoryId = categories[0].Id,
-                IsDeleted = false,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            },
-            new Product
-            {
-                Id = Guid.NewGuid(),
-                Name = "Wireless Earbuds",
-                Description = "Premium wireless earbuds with noise cancellation",
-                SKU = "WE-NCD-003",
-                Price = 149.99m,
-                QuantityInStock = 100,
-                CategoryId = categories[0].Id,
-                IsDeleted = false,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            },
-            new Product
-            {
-                Id = Guid.NewGuid(),
-                Name = "Cotton T-Shirt",
-                Description = "100% cotton comfortable t-shirt",
-                SKU = "CTS-TS-004",
-                Price = 29.99m,
-                QuantityInStock = 200,
-                CategoryId = categories[1].Id,
-                IsDeleted = false,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            },
-            new Product
-            {
-                Id = Guid.NewGuid(),
-                Name = "Denim Jeans",
-                Description = "Classic blue denim jeans",
-                SKU = "DNM-JNS-005",
-                Price = 59.99m,
-                QuantityInStock = 150,
-                CategoryId = categories[1].Id,
-                IsDeleted = false,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            },
-            new Product
-            {
-                Id = Guid.NewGuid(),
-                Name = "Garden Tool Set",
-                Description = "Complete garden tool set with 10 pieces",
-                SKU = "GDN-TLS-006",
-                Price = 89.99m,
-                QuantityInStock = 25,
-                CategoryId = categories[2].Id,
-                IsDeleted = false,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            },
-            new Product
-            {
-                Id = Guid.NewGuid(),
-                Name = "Outdoor Tent",
-                Description = "4-person waterproof camping tent",
-                SKU = "OUT-TNT-007",
-                Price = 199.99m,
-                QuantityInStock = 40,
-                CategoryId = categories[3].Id,
-                IsDeleted = false,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            },
-            new Product
-            {
-                Id = Guid.NewGuid(),
-                Name = "Basketball",
-                Description = "Official size basketball for indoor/outdoor",
-                SKU = "BSK-BLL-008",
-                Price = 39.99m,
-                QuantityInStock = 75,
-                CategoryId = categories[3].Id,
-                IsDeleted = false,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            },
-            new Product
-            {
-                Id = Guid.NewGuid(),
-                Name = "Programming Book",
-                Description = "Complete guide to C# and .NET",
-                SKU = "BK-CSP-009",
-                Price = 49.99m,
-                QuantityInStock = 60,
-                CategoryId = categories[4].Id,
-                IsDeleted = false,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            },
-            new Product
-            {
-                Id = Guid.NewGuid(),
-                Name = "Database Design Book",
-                Description = "Advanced database design patterns",
-                SKU = "BK-DBS-010",
-                Price = 59.99m,
-                QuantityInStock = 45,
-                CategoryId = categories[4].Id,
-                IsDeleted = false,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            }
+            Product.Create("Smartphone Pro Max", "Latest smartphone with advanced features", "SPM-2026-001", 999.99m, 50, categories[0].Id, 15),
+            Product.Create("Laptop UltraSlim", "Lightweight laptop for professionals", "LAP-US-002", 1299.99m, 8, categories[0].Id, 10),
+            Product.Create("Wireless Earbuds", "Premium wireless earbuds with noise cancellation", "WE-NCD-003", 149.99m, 100, categories[0].Id, 20),
+            Product.Create("Cotton T-Shirt", "100% cotton comfortable t-shirt", "CTS-TS-004", 29.99m, 200, categories[1].Id, 25),
+            Product.Create("Denim Jeans", "Classic blue denim jeans", "DNM-JNS-005", 59.99m, 150, categories[1].Id, 20),
+            Product.Create("Garden Tool Set", "Complete garden tool set with 10 pieces", "GDN-TLS-006", 89.99m, 6, categories[2].Id, 10),
+            Product.Create("Outdoor Tent", "4-person waterproof camping tent", "OUT-TNT-007", 199.99m, 40, categories[3].Id, 10),
+            Product.Create("Basketball", "Official size basketball for indoor/outdoor", "BSK-BLL-008", 39.99m, 75, categories[3].Id, 15),
+            Product.Create("Programming Book", "Complete guide to C# and .NET", "BK-CSP-009", 49.99m, 60, categories[4].Id, 10),
+            Product.Create("Database Design Book", "Advanced database design patterns", "BK-DBS-010", 59.99m, 0, categories[4].Id, 10)
         };
 
         await context.Products.AddRangeAsync(products);
         await context.SaveChangesAsync();
 
-        // Create stock transactions
-        var stockTransactions = new List<StockTransaction>
+        var transactions = new List<StockTransaction>
         {
-            new StockTransaction
-            {
-                Id = Guid.NewGuid(),
-                ProductId = products[0].Id,
-                Type = TransactionType.StockIn,
-                Quantity = 50,
-                Notes = "Initial stock for Smartphone Pro Max",
-                CreatedAt = DateTime.UtcNow.AddDays(-10)
-            },
-            new StockTransaction
-            {
-                Id = Guid.NewGuid(),
-                ProductId = products[1].Id,
-                Type = TransactionType.StockIn,
-                Quantity = 30,
-                Notes = "Initial stock for Laptop UltraSlim",
-                CreatedAt = DateTime.UtcNow.AddDays(-9)
-            },
-            new StockTransaction
-            {
-                Id = Guid.NewGuid(),
-                ProductId = products[2].Id,
-                Type = TransactionType.StockIn,
-                Quantity = 100,
-                Notes = "Initial stock for Wireless Earbuds",
-                CreatedAt = DateTime.UtcNow.AddDays(-8)
-            },
-            new StockTransaction
-            {
-                Id = Guid.NewGuid(),
-                ProductId = products[3].Id,
-                Type = TransactionType.StockIn,
-                Quantity = 200,
-                Notes = "Initial stock for Cotton T-Shirt",
-                CreatedAt = DateTime.UtcNow.AddDays(-7)
-            },
-            new StockTransaction
-            {
-                Id = Guid.NewGuid(),
-                ProductId = products[4].Id,
-                Type = TransactionType.StockIn,
-                Quantity = 150,
-                Notes = "Initial stock for Denim Jeans",
-                CreatedAt = DateTime.UtcNow.AddDays(-6)
-            }
+            StockTransaction.Create(products[0].Id, TransactionType.StockIn, 50, 50, "Initial stock for Smartphone Pro Max", "admin", DateTime.UtcNow.AddDays(-10)),
+            StockTransaction.Create(products[1].Id, TransactionType.StockIn, 12, 12, "Initial stock for Laptop UltraSlim", "admin", DateTime.UtcNow.AddDays(-9)),
+            StockTransaction.Create(products[1].Id, TransactionType.StockOut, 4, 8, "Dispatched to enterprise client", "admin", DateTime.UtcNow.AddDays(-3)),
+            StockTransaction.Create(products[2].Id, TransactionType.StockIn, 100, 100, "Initial stock for Wireless Earbuds", "admin", DateTime.UtcNow.AddDays(-8)),
+            StockTransaction.Create(products[3].Id, TransactionType.StockIn, 200, 200, "Initial stock for Cotton T-Shirt", "admin", DateTime.UtcNow.AddDays(-7)),
+            StockTransaction.Create(products[4].Id, TransactionType.StockIn, 150, 150, "Initial stock for Denim Jeans", "admin", DateTime.UtcNow.AddDays(-6)),
+            StockTransaction.Create(products[5].Id, TransactionType.StockIn, 6, 6, "Initial stock for Garden Tool Set", "admin", DateTime.UtcNow.AddDays(-5)),
+            StockTransaction.Create(products[6].Id, TransactionType.StockIn, 40, 40, "Initial stock for Outdoor Tent", "admin", DateTime.UtcNow.AddDays(-4)),
+            StockTransaction.Create(products[7].Id, TransactionType.StockIn, 75, 75, "Initial stock for Basketball", "admin", DateTime.UtcNow.AddDays(-3)),
+            StockTransaction.Create(products[8].Id, TransactionType.StockIn, 60, 60, "Initial stock for Programming Book", "admin", DateTime.UtcNow.AddDays(-2)),
+            StockTransaction.Create(products[9].Id, TransactionType.StockIn, 10, 10, "Initial stock for Database Design Book", "admin", DateTime.UtcNow.AddDays(-5)),
+            StockTransaction.Create(products[9].Id, TransactionType.StockOut, 10, 0, "Fulfilled university bulk order", "admin", DateTime.UtcNow.AddDays(-1))
         };
 
-        await context.StockTransactions.AddRangeAsync(stockTransactions);
+        await context.StockTransactions.AddRangeAsync(transactions);
         await context.SaveChangesAsync();
     }
 }

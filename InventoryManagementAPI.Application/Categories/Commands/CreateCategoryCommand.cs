@@ -1,6 +1,6 @@
-using AutoMapper;
 using FluentValidation;
 using InventoryManagementAPI.Application.Categories.DTOs;
+using InventoryManagementAPI.Application.Common.Exceptions;
 using InventoryManagementAPI.Application.Common.Interfaces;
 using InventoryManagementAPI.Domain.Entities;
 using MediatR;
@@ -21,29 +21,24 @@ public class CreateCategoryCommandValidator : AbstractValidator<CreateCategoryCo
 public class CreateCategoryCommandHandler : IRequestHandler<CreateCategoryCommand, CategoryDto>
 {
     private readonly ICategoryRepository _repository;
-    private readonly IMapper _mapper;
+    private readonly IUnitOfWork _unitOfWork;
 
-    public CreateCategoryCommandHandler(ICategoryRepository repository, IMapper mapper)
+    public CreateCategoryCommandHandler(ICategoryRepository repository, IUnitOfWork unitOfWork)
     {
         _repository = repository;
-        _mapper = mapper;
+        _unitOfWork = unitOfWork;
     }
 
     public async Task<CategoryDto> Handle(CreateCategoryCommand request, CancellationToken cancellationToken)
     {
-        var category = new Category
-        {
-            Id = Guid.NewGuid(),
-            Name = request.Name.Trim(),
-            Description = request.Description.Trim(),
-            IsDeleted = false,
-            CreatedAt = DateTime.UtcNow,
-            UpdatedAt = DateTime.UtcNow
-        };
+        if (await _repository.ExistsByNameAsync(request.Name, cancellationToken: cancellationToken))
+            throw new ConflictException($"Category '{request.Name.Trim()}' already exists.");
+
+        var category = Category.Create(request.Name, request.Description);
 
         await _repository.AddAsync(category, cancellationToken);
-        await _repository.SaveChangesAsync(cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return _mapper.Map<CategoryDto>(category);
+        return CategoryDto.FromEntity(category);
     }
 }

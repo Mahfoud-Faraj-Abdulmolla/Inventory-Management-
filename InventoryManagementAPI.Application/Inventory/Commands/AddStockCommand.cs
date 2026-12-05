@@ -1,10 +1,6 @@
-using AutoMapper;
 using FluentValidation;
-using InventoryManagementAPI.Application.Common.Exceptions;
 using InventoryManagementAPI.Application.Common.Interfaces;
 using InventoryManagementAPI.Application.Inventory.DTOs;
-using InventoryManagementAPI.Domain.Entities;
-using InventoryManagementAPI.Domain.Enums;
 using MediatR;
 
 namespace InventoryManagementAPI.Application.Inventory.Commands;
@@ -25,41 +21,27 @@ public class AddStockCommandHandler : IRequestHandler<AddStockCommand, StockTran
 {
     private readonly IProductRepository _productRepository;
     private readonly IStockTransactionRepository _transactionRepository;
-    private readonly IMapper _mapper;
+    private readonly ICurrentUserService _currentUserService;
+    private readonly IUnitOfWork _unitOfWork;
 
     public AddStockCommandHandler(
         IProductRepository productRepository,
         IStockTransactionRepository transactionRepository,
-        IMapper mapper)
+        ICurrentUserService currentUserService,
+        IUnitOfWork unitOfWork)
     {
         _productRepository = productRepository;
         _transactionRepository = transactionRepository;
-        _mapper = mapper;
+        _currentUserService = currentUserService;
+        _unitOfWork = unitOfWork;
     }
 
-    public async Task<StockTransactionDto> Handle(AddStockCommand request, CancellationToken cancellationToken)
-    {
-        var product = await _productRepository.GetByIdAsync(request.ProductId, cancellationToken);
-        if (product == null)
-            throw new NotFoundException(nameof(Product), request.ProductId);
-
-        product.QuantityInStock += request.Quantity;
-        product.UpdatedAt = DateTime.UtcNow;
-
-        var transaction = new StockTransaction
-        {
-            Id = Guid.NewGuid(),
-            ProductId = product.Id,
-            Type = TransactionType.StockIn,
-            Quantity = request.Quantity,
-            Notes = request.Notes?.Trim() ?? string.Empty,
-            CreatedAt = DateTime.UtcNow
-        };
-
-        _productRepository.Update(product);
-        await _transactionRepository.AddAsync(transaction, cancellationToken);
-        await _transactionRepository.SaveChangesAsync(cancellationToken);
-
-        return _mapper.Map<StockTransactionDto>(transaction);
-    }
+    public Task<StockTransactionDto> Handle(AddStockCommand request, CancellationToken cancellationToken) =>
+        StockMovementExecutor.ExecuteAsync(
+            request.ProductId,
+            product => product.AddStock(request.Quantity, request.Notes, _currentUserService.Username),
+            _productRepository,
+            _transactionRepository,
+            _unitOfWork,
+            cancellationToken);
 }

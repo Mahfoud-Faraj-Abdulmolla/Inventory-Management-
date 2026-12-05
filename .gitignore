@@ -47,6 +47,12 @@ artifacts/
 .vscode/
 obj/
 
+# Frontend / Node
+node_modules/
+frontend/dist/
+.env
+.env.local
+
 # MSTest test results
 [TestResult]/
 *.trx
@@ -84,15 +90,6 @@ obj/
 *.svclog
 *.scc
 
-# Visual Studio 2015/2017/2019 cache/debug directory
-.vs/
-
 # SQL Server files
 *.mdf
 *.ldf
-
-# Visual Studio 2015/2017/2019/2022 cache/debug directory
-.vs/
-
-# Visual Studio cache/debug directory
-.vs/

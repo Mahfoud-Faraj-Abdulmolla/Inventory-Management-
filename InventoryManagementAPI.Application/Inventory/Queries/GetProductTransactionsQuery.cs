@@ -1,4 +1,3 @@
-using AutoMapper;
 using InventoryManagementAPI.Application.Common.Exceptions;
 using InventoryManagementAPI.Application.Common.Interfaces;
 using InventoryManagementAPI.Application.Inventory.DTOs;
@@ -7,31 +6,27 @@ using MediatR;
 
 namespace InventoryManagementAPI.Application.Inventory.Queries;
 
-public record GetProductTransactionsQuery(Guid ProductId) : IRequest<IEnumerable<StockTransactionDto>>;
+public record GetProductTransactionsQuery(Guid ProductId) : IRequest<IReadOnlyList<StockTransactionDto>>;
 
-public class GetProductTransactionsQueryHandler : IRequestHandler<GetProductTransactionsQuery, IEnumerable<StockTransactionDto>>
+public class GetProductTransactionsQueryHandler : IRequestHandler<GetProductTransactionsQuery, IReadOnlyList<StockTransactionDto>>
 {
     private readonly IProductRepository _productRepository;
     private readonly IStockTransactionRepository _transactionRepository;
-    private readonly IMapper _mapper;
 
     public GetProductTransactionsQueryHandler(
         IProductRepository productRepository,
-        IStockTransactionRepository transactionRepository,
-        IMapper mapper)
+        IStockTransactionRepository transactionRepository)
     {
         _productRepository = productRepository;
         _transactionRepository = transactionRepository;
-        _mapper = mapper;
     }
 
-    public async Task<IEnumerable<StockTransactionDto>> Handle(GetProductTransactionsQuery request, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<StockTransactionDto>> Handle(GetProductTransactionsQuery request, CancellationToken cancellationToken)
     {
-        var productExists = await _productRepository.GetByIdAsync(request.ProductId, cancellationToken);
-        if (productExists == null)
+        if (!await _productRepository.ExistsAsync(request.ProductId, cancellationToken))
             throw new NotFoundException(nameof(Product), request.ProductId);
 
         var transactions = await _transactionRepository.GetByProductIdAsync(request.ProductId, cancellationToken);
-        return _mapper.Map<IEnumerable<StockTransactionDto>>(transactions);
+        return transactions.Select(StockTransactionDto.FromEntity).ToList();
     }
 }

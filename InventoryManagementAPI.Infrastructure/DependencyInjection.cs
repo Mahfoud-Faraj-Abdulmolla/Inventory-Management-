@@ -15,19 +15,40 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddInfrastructureServices(this IServiceCollection services, IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("DefaultConnection");
+        var rawConnectionString = configuration["DATABASE_URL"]
+            ?? configuration.GetConnectionString("DefaultConnection")
+            ?? string.Empty;
+
+        var connectionString = ConnectionStringHelper.Normalize(rawConnectionString);
 
         services.AddDbContext<ApplicationDbContext>(options =>
             options.UseNpgsql(connectionString));
 
+        services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<ApplicationDbContext>());
         services.AddScoped<ICategoryRepository, CategoryRepository>();
         services.AddScoped<IProductRepository, ProductRepository>();
         services.AddScoped<IStockTransactionRepository, StockTransactionRepository>();
+        services.AddScoped<IUserRepository, UserRepository>();
+        services.AddScoped<IInventoryReadService, InventoryReadService>();
 
         var jwtSettings = new JwtSettings();
         configuration.Bind(JwtSettings.SectionName, jwtSettings);
-        services.Configure<JwtSettings>(configuration.GetSection(JwtSettings.SectionName));
 
+        var envJwtSecret = configuration["JWT_SECRET"];
+        if (!string.IsNullOrWhiteSpace(envJwtSecret))
+            jwtSettings.Secret = envJwtSecret;
+
+        if (string.IsNullOrWhiteSpace(jwtSettings.Secret) || Encoding.UTF8.GetByteCount(jwtSettings.Secret) < 32)
+            throw new InvalidOperationException("JwtSettings:Secret must be configured and at least 32 bytes long.");
+
+        services.Configure<JwtSettings>(options =>
+        {
+            configuration.GetSection(JwtSettings.SectionName).Bind(options);
+            if (!string.IsNullOrWhiteSpace(envJwtSecret))
+                options.Secret = envJwtSecret;
+        });
+
+        services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
         services.AddSingleton<IJwtTokenGenerator, JwtTokenGenerator>();
 
         services.AddAuthentication(defaultScheme: JwtBearerDefaults.AuthenticationScheme)
